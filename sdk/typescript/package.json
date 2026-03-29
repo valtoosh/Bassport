@@ -1,0 +1,17 @@
+{
+  "name": "@bassport/sdk",
+  "version": "0.1.0",
+  "description": "Official TypeScript SDK for the Bassport AI Agent Passport platform",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": ["ai", "agent", "passport", "identity", "verification", "solana", "nft"],
+  "license": "MIT",
+  "devDependencies": {
+    "typescript": "^5.0.0"
+  }
+}

@@ -1,0 +1,298 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Auth (NextAuth) ────────────────────────────────────────
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String    @unique
+  emailVerified DateTime?
+  image         String?
+  githubUsername String?   @unique
+  accounts      Account[]
+  sessions      Session[]
+  passports     Passport[]
+  apiKeys       ApiKey[]
+  payments      Payment[]
+  repos         Repo[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ─── Passport ───────────────────────────────────────────────
+
+model Passport {
+  id                  String           @id @default(cuid())
+  passportNumber      String           @unique // BP-XXXXXXXX
+  serialNumber        Int              @unique @default(autoincrement())
+  agentName           String
+  dateOfCreation      DateTime         // When the agent was first created
+  dateOfIssuance      DateTime         @default(now())
+  expiryDate          DateTime         // Issuance + 1 year
+  status              PassportStatus   @default(ACTIVE)
+
+  // Origin ("Nationality")
+  frameworkOriginCode String
+  frameworkOrigin     FrameworkOrigin  @relation(fields: [frameworkOriginCode], references: [code])
+  modelBase           String
+  secondaryOriginCode String?
+
+  // Deployer Info
+  deployerName        String
+  deployerEmail       String
+  deployerGithub      String?
+  organizationName    String?
+
+  // Metadata
+  capabilities        String[]         // Array of capability tags
+  description         String
+  avatarUrl           String?
+  websiteUrl          String?
+
+  // Blockchain
+  solanaTokenAddress  String?
+  metadataUri         String?
+
+  // Tier & Relations
+  tier                PassportTier     @default(BASIC)
+  userId              String
+  user                User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payments            Payment[]
+  verificationLogs    VerificationLog[]
+  pdfUrl              String?
+
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  // One passport per agent per deployer (strictly enforced)
+  @@unique([userId, agentName])
+}
+
+enum PassportStatus {
+  ACTIVE
+  EXPIRED
+  REVOKED
+  SUSPENDED
+}
+
+enum PassportTier {
+  BASIC
+  PREMIUM
+}
+
+// ─── Framework Origin ───────────────────────────────────────
+
+model FrameworkOrigin {
+  code        String     @id // e.g. "ANT", "OAI"
+  name        String     // e.g. "Anthropic", "OpenAI"
+  description String
+  badgeUrl    String?
+  isActive    Boolean    @default(true)
+  passports   Passport[]
+
+  createdAt   DateTime   @default(now())
+}
+
+// ─── API Keys ───────────────────────────────────────────────
+
+model ApiKey {
+  id               String            @id @default(cuid())
+  keyHash          String            @unique // Hashed key
+  prefix           String            // First 8 chars for display (e.g. "bp_sk_a7")
+  type             ApiKeyType
+  name             String            // User-provided label
+  userId           String
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rateLimit        Int               @default(100) // Requests per day
+  lastUsedAt       DateTime?
+  revokedAt        DateTime?
+  verificationLogs VerificationLog[]
+
+  createdAt        DateTime          @default(now())
+}
+
+enum ApiKeyType {
+  SECRET  // bp_sk_* — deployer operations
+  PUBLIC  // bp_pk_* — verification only
+}
+
+// ─── Payments ───────────────────────────────────────────────
+
+model Payment {
+  id                String         @id @default(cuid())
+  userId            String
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  passportId        String?
+  passport          Passport?      @relation(fields: [passportId], references: [id])
+  amount            Int            // In cents
+  currency          String         @default("usd")
+  type              PaymentType
+  provider          PaymentProvider
+  providerPaymentId String?
+  status            PaymentStatus  @default(PENDING)
+
+  createdAt         DateTime       @default(now())
+}
+
+enum PaymentType {
+  ISSUANCE
+  RENEWAL
+}
+
+enum PaymentProvider {
+  STRIPE
+  SOLANA
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+}
+
+// ─── Verification Log ───────────────────────────────────────
+
+model VerificationLog {
+  id              String   @id @default(cuid())
+  passportId      String
+  passport        Passport @relation(fields: [passportId], references: [id])
+  apiKeyId        String
+  apiKey          ApiKey   @relation(fields: [apiKeyId], references: [id])
+  ipAddress       String?
+  responseStatus  Int      // HTTP status code
+  onChainVerified Boolean  @default(false)
+
+  timestamp       DateTime @default(now())
+
+  @@index([passportId])
+  @@index([apiKeyId])
+  @@index([timestamp])
+}
+
+// ─── GitVisa ────────────────────────────────────────────────
+
+model Category {
+  id          String         @id @default(cuid())
+  name        String         @unique
+  slug        String         @unique
+  description String
+  icon        String
+  color       String
+  repos       RepoCategory[]
+  createdAt   DateTime       @default(now())
+}
+
+model Repo {
+  id              String         @id @default(cuid())
+  githubId        Int            @unique
+  fullName        String         @unique
+  name            String
+  owner           String
+  description     String?
+  url             String
+  homepage        String?
+  language        String?
+  stars           Int            @default(0)
+  forks           Int            @default(0)
+  openIssues      Int            @default(0)
+  watchers        Int            @default(0)
+  contributors    Int            @default(0)
+  commitFrequency Float          @default(0)
+  createdOnGithub DateTime
+  lastPushed      DateTime
+  topics          String[]
+
+  submittedById   String?
+  submittedBy     User?          @relation(fields: [submittedById], references: [id])
+  submittedAt     DateTime?
+
+  isVerified      Boolean        @default(false)
+  visa            Visa?
+  categories      RepoCategory[]
+
+  totalScore      Float?
+  uniquenessScore Float?
+
+  lastSyncedAt    DateTime       @default(now())
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([stars])
+  @@index([language])
+}
+
+model RepoCategory {
+  repoId     String
+  repo       Repo     @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  @@id([repoId, categoryId])
+}
+
+model Visa {
+  id              String   @id @default(cuid())
+  visaNumber      String   @unique
+  repoId          String   @unique
+  repo            Repo     @relation(fields: [repoId], references: [id], onDelete: Cascade)
+  tier            VisaTier
+  totalScore      Float
+  starsScore      Float
+  uniquenessScore Float
+  activityScore   Float
+  communityScore  Float
+  pdfUrl          String?
+  issuedAt        DateTime @default(now())
+  expiresAt       DateTime
+  updatedAt       DateTime @updatedAt
+
+  @@index([tier])
+}
+
+enum VisaTier {
+  PLATINUM
+  GOLD
+  SILVER
+  BRONZE
+}
